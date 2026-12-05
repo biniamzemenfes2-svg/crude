@@ -3,6 +3,9 @@ from app.schemas import PostCreate
 from app.db import Post, create_db_and_tables, get_async_session
 from sqlalchemy.ext.asyncio import AsyncSession
 from contextlib import asynccontextmanager
+from sqlalchemy import select
+from app.images import imagekit
+from imagekitio.model.UploadFileRequest import UploadFileRequest
 
 
 @asynccontextmanager
@@ -13,23 +16,38 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
-text_post = {}
+@app.post("/upload")
+async def upload_file(
+    file: UploadFile = File(...),
+    caption:str = Form(""),
+    session:AsyncSession = Depends(get_async_session)
+):
+    post = Post(
+        caption = caption,
+        url = file.filename,
+        file_type = file.content_type,
+        file_name = file.filename,
+    )
+    session.add(post)
+    await session.commit()
+    await session.refresh(post)
+    return post
 
-@app.get("/post")
-def get_all_posts(limit: int = 10):
-    if limit:
-        return list(text_post.values())[:limit]
-    return text_post
+@app.get("/feed")
+async def get_feed(
+    session:AsyncSession = Depends(get_async_session)
+):
+    result = await session.execute(select(Post).order_by(Post.created_at.desc()))
+    posts = [row[0] for row in result.all()]
 
-
-@app.get("/post/{id}")
-def get_post(id: int):
-    if id not in text_post:
-        raise HTTPException(status_code=404, detail="Post not found")
-    return text_post.get(id)
-
-@app.post("/post")
-def create_post(post: PostCreate)-> PostCreate:
-    new_post = {"title": post.title, "content": post.content}
-    text_post[len(text_post)+1] = new_post
-    return new_post
+    posts_data = []
+    for post in posts:
+        posts_data.append({
+            "id": str(post.id),
+            "caption": post.caption,
+            "url": post.url,
+            "file_type": post.file_type,
+            "file_name": post.file_name,
+            "created_at": post.created_at.isoformat() if post.created_at else None
+        })
+    return f"posts: {posts_data}"

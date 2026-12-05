@@ -5,7 +5,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship, DeclarativeBase
-import datetime
+from datetime import datetime
 
 
 DATABASE_URL = 'sqlite+aiosqlite:///./test.db'
@@ -28,6 +28,6 @@ async def create_db_and_tables():
     async with engine.begin() as conn:
         await conn.run_sync(base.metadata.create_all)
     
-    async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
-        async with async_session_maker() as session:
-            yield session
+async def get_async_session() -> AsyncGenerator[AsyncSession, None]:# help us access the database session in our endpoints read and write data to the database
+    async with async_session_maker() as session:
+        yield session
