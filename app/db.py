@@ -6,12 +6,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship, DeclarativeBase
 from datetime import datetime
+from fastapi_users.db import SQLAlchemyBaseUserTableUUID, SQLAlchemyUserDatabase
 
 
 DATABASE_URL = 'sqlite+aiosqlite:///./test.db'
 
 class base(DeclarativeBase):
     pass
+
+class User(base, SQLAlchemyBaseUserTableUUID):
+    relationship("Post", back_populates="user")
 
 class Post(base):
     __tablename__ = 'posts'
