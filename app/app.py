@@ -35,18 +35,22 @@ async def upload_file(
             file_name=file.filename,
             options=UploadFileRequest(use_unique_file_name=True, tags=["backend-upload"])
         )
+        if upload_request.response_metadata.http_status_code == 200:
+            post = Post(
+                caption = caption,
+                url = upload_request.url,
+                file_type = "video" if file.content_type.startswith("video/") else "image",
+                file_name = upload_request.name,
+            )
+            session.add(post)
+            await session.commit()
+            await session.refresh(post)
+            return post
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error occurred while processing file: {str(e)}")
-    post = Post(
-        caption = caption,
-        url = file.filename,
-        file_type = file.content_type,
-        file_name = file.filename,
-    )
-    session.add(post)
-    await session.commit()
-    await session.refresh(post)
-    return post
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if temp_file_path and os.path.exists(temp_file_path):
+            os.remove(temp_file_path)
 
 @app.get("/feed")
 async def get_feed(
@@ -85,3 +89,17 @@ async def get_post(
         "file_name": post.file_name,
         "created_at": post.created_at.isoformat() if post.created_at else None
     }
+
+    @app.delete("/post/{post_id}")
+    async def delete_post(post_id:str, session:AsyncSession = Depends(get_async_session)):
+        try:
+            post_uuid = uuid.UUID(post_id)  # Validate UUID format
+            result = await session.execute(select(Post).where(Post.id == post_uuid))
+            post  = result.scalar_one_or_none()
+            if not post:
+                raise HTTPException(status_code=404, detail="Post not found")
+            await session.delete(post)
+            await session.commit()
+            return {"message": "Post deleted successfully"}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
