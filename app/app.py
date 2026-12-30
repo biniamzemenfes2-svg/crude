@@ -13,9 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.schemas import PostCreate, UserRead, UserCreate, UserUpdate
-from app.db import Post, create_db_and_tables, get_async_session
+from app.db import Post, create_db_and_tables, get_async_session, User
 from app.images import imagekit
-from app.user import current_user, auth_backend, fastapi_users
+from app.user import current_active_user, auth_backend, fastapi_users
 
 
 @asynccontextmanager
@@ -57,6 +57,7 @@ app.include_router(
 async def upload_file(
     file: UploadFile = File(...),
     caption: str = Form(""),
+    user: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
     user=Depends(current_user)
 ):
@@ -130,13 +131,14 @@ async def upload_file(
 
 @app.get("/feed")
 async def get_feed(
-    session: AsyncSession = Depends(get_async_session)
+    session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user)
 ):
     result = await session.execute(
         select(Post).order_by(Post.created_at.desc())
     )
 
-    posts = result.scalars().all()
+    posts = [row[0]for row in result.all()]
 
     return [
         {
@@ -157,7 +159,8 @@ async def get_feed(
 @app.get("/post/{post_id}")
 async def get_post(
     post_id: str,
-    session: AsyncSession = Depends(get_async_session)
+    session: AsyncSession = Depends(get_async_session),
+    user: User = Depends(current_active_user)
 ):
     try:
         post_uuid = uuid.UUID(post_id)
@@ -174,6 +177,7 @@ async def get_post(
         raise HTTPException(status_code=404, detail="Post not found")
 
     return {
+        "useer_id": str(post.user_id),
         "id": str(post.id),
         "caption": post.caption,
         "url": post.url,
@@ -182,7 +186,9 @@ async def get_post(
         "created_at": (
             post.created_at.isoformat()
             if post.created_at else None
-        )
+        ),
+        "is_owner": post.user_id == user.id,
+        "email": post.user.email if post.user else None,
     }
 
 
@@ -204,6 +210,10 @@ async def delete_post(
 
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+    
+    if post.user_id != user.id:
+        raise HTTPException(status_code=403, detail="You are not authorized to delete this post")
+
 
     await session.delete(post)
     await session.commit()
